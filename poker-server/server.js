@@ -2,6 +2,7 @@ import { createServer } from './createServer.js';
 import { Server as SocketServer } from 'socket.io';
 import Player from './player.js';
 import PokerGame from './pokerGame.js';
+import BotPlayer from './botPlayer.js';
 
 const port = process.env.PORT || 8080;
 
@@ -415,6 +416,122 @@ function initializeSocketHandlers() {
         handleServerError(error);
       }
     });
+
+    // Add a bot player to the game
+    sock.on('addBot', ({ botName, stacksize, lobbyname }) => {
+      try {
+        let theGame = null;
+
+        // If lobby name is provided, use it
+        if (lobbyname) {
+          for (var i = 0; i < listOfPokerRooms.length; i++) {
+            if (listOfPokerRooms[i].getGameID() === lobbyname) {
+              theGame = listOfPokerRooms[i];
+              break;
+            }
+          }
+        }
+
+        // Otherwise try to find from socket
+        if (!theGame) {
+          theGame = getGameFromSocket(sock);
+        }
+
+        if (!theGame) {
+          console.error("Game not found for socket:", sock.id, "Rooms:", Array.from(sock.rooms || []), "Available games:", listOfPokerRooms.map(g => g.getGameID()));
+          io.to(sock.id).emit('addBotResult', { success: false, message: "Game not found. Please make sure you have connected to a game first." });
+          return;
+        }
+
+        // Check if game has already started
+        if (theGame.getBegun()) {
+          io.to(sock.id).emit('addBotResult', { success: false, message: "Cannot add bot after game has started" });
+          return;
+        }
+
+        // Default bot name if not provided
+        const name = botName || ("Bot " + (theGame.getTotalPlayers() + 1));
+        const stack = stacksize || theGame.defaultStackSize || 100;
+
+        // Check if name is already taken
+        if (theGame.checkIfNameIsInGame(name)) {
+          io.to(sock.id).emit('addBotResult', { success: false, message: "Name already taken" });
+          return;
+        }
+
+        // Create bot player
+        const bot = new BotPlayer(name, stack, theGame.getGameID());
+        theGame.playerJoin(bot);
+
+        console.log("Bot added: " + bot.getName() + " with stack: " + stack + " to game: " + theGame.getGameID());
+
+        // Notify all players in the room
+        io.to(theGame.getGameID()).emit('roomUsers', {
+          room: theGame.getGameID(),
+          users: theGame.getAllNames(),
+          stacksizes: theGame.getAllStackSizes()
+        });
+        io.to(theGame.getGameID()).emit('roomPlayers', theGame.emitPlayers());
+        io.to(theGame.getGameID()).emit('message', bot.getName() + " (bot) has joined the game");
+
+        io.to(sock.id).emit('addBotResult', { success: true, message: "Bot added successfully" });
+      } catch (error) {
+        console.error("Error in addBot handler:", error);
+        io.to(sock.id).emit('addBotResult', { success: false, message: "Error adding bot: " + error.message });
+        handleServerError(error);
+      }
+    });
+
+    // Remove a bot player from the game
+    sock.on('removeBot', ({ botName }) => {
+      try {
+        let theGame = getGameFromSocket(sock);
+        if (!theGame) {
+          console.error("Game not found for socket:", sock.id, "Rooms:", Array.from(sock.rooms || []));
+          io.to(sock.id).emit('removeBotResult', { success: false, message: "Game not found. Please make sure you are connected to a game." });
+          return;
+        }
+
+        // Check if game has already started
+        if (theGame.getBegun()) {
+          io.to(sock.id).emit('removeBotResult', { success: false, message: "Cannot remove bot after game has started" });
+          return;
+        }
+
+        if (!botName) {
+          io.to(sock.id).emit('removeBotResult', { success: false, message: "Bot name required" });
+          return;
+        }
+
+        // Find the bot by name
+        const players = theGame.getAllPlayers();
+        const bot = players.find(p => p.getName() === botName && BotPlayer.isBotSocketId(p.getSock()));
+
+        if (!bot) {
+          io.to(sock.id).emit('removeBotResult', { success: false, message: "Bot not found" });
+          return;
+        }
+
+        // Remove the bot
+        theGame.playerLeave(bot.getSock());
+        console.log("Bot removed: " + botName + " from game: " + theGame.getGameID());
+
+        // Notify all players in the room
+        io.to(theGame.getGameID()).emit('roomUsers', {
+          room: theGame.getGameID(),
+          users: theGame.getAllNames(),
+          stacksizes: theGame.getAllStackSizes()
+        });
+        io.to(theGame.getGameID()).emit('roomPlayers', theGame.emitPlayers());
+        io.to(theGame.getGameID()).emit('message', botName + " (bot) has left the game");
+
+        io.to(sock.id).emit('removeBotResult', { success: true, message: "Bot removed successfully" });
+      } catch (error) {
+        console.error("Error in removeBot handler:", error);
+        io.to(sock.id).emit('removeBotResult', { success: false, message: "Error removing bot: " + error.message });
+        handleServerError(error);
+      }
+    });
   });
 }
 
@@ -424,6 +541,49 @@ function getGameFromSockID(id) {
       return listOfPokerRooms[i];
     }
   }
+  return null;
+}
+
+// Get game from socket by checking which rooms the socket has joined
+function getGameFromSocket(sock) {
+  // First try the normal method
+  let theGame = getGameFromSockID(sock.id);
+  if (theGame) {
+    return theGame;
+  }
+
+  // Fallback: check socket rooms (socket.io rooms)
+  // Each game room has the game ID as the room name
+  // sock.rooms is a Set, so we need to iterate properly
+  if (sock.rooms && sock.rooms.size > 0) {
+    for (const room of sock.rooms) {
+      // Skip the default room (socket's own ID)
+      if (room === sock.id) {
+        continue;
+      }
+      // Find game with matching ID
+      for (var i = 0; i < listOfPokerRooms.length; i++) {
+        if (listOfPokerRooms[i].getGameID() === room) {
+          return listOfPokerRooms[i];
+        }
+      }
+    }
+  }
+
+  // If socket not in any room yet, check if there's only one game
+  // This handles the case where player hasn't fully joined yet
+  if (listOfPokerRooms.length === 1) {
+    return listOfPokerRooms[0];
+  }
+
+  // Last resort: try default lobby name (what the client uses)
+  const defaultLobbyName = 'Novelty Games';
+  for (var i = 0; i < listOfPokerRooms.length; i++) {
+    if (listOfPokerRooms[i].getGameID() === defaultLobbyName) {
+      return listOfPokerRooms[i];
+    }
+  }
+
   return null;
 }
 

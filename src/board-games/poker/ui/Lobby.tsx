@@ -8,9 +8,10 @@ interface LobbyProps {
     setUsername: (username: string) => void;
     connect: (username: string) => void;
     startGame: (() => void);
+    addBot: (botName?: string, stacksize?: number) => void;
 }
 
-const Lobby: React.FC<LobbyProps> = ({ username, players, setUsername, connect, startGame }) => {
+const Lobby: React.FC<LobbyProps> = ({ username, players, setUsername, connect, startGame, addBot }) => {
     const [connectClicked, setConnectClicked] = useState(false);
 
     const startGameButton = players.length < 2
@@ -27,6 +28,11 @@ const Lobby: React.FC<LobbyProps> = ({ username, players, setUsername, connect, 
 
         setConnectClicked(true);
         connect(username);
+    };
+
+    const handleAddBot = () => {
+        const botName = `Bot ${players.length + 1}`;
+        addBot(botName);
     };
 
     return <div style={{
@@ -56,6 +62,12 @@ const Lobby: React.FC<LobbyProps> = ({ username, players, setUsername, connect, 
             onClick={handleConnect}
             disabled={connectClicked || username.trim() === ''}
         >Connect</button>
+
+        <button
+            style={{ fontSize: '1em' }}
+            onClick={handleAddBot}
+            disabled={connectClicked}
+        >Add Bot 🤖</button>
 
         {startGameButton}
 

@@ -15,6 +15,8 @@ export interface PokerNetworking {
     connect: (username: string) => void;
     startGame: () => void;
     takeAction: (action: Action) => void;
+    addBot: (botName?: string, stacksize?: number) => void;
+    removeBot: (botName: string) => void;
     onGameBegun: (callback: () => void) => void;
     onRoomUsers: (callback: (users: string[]) => void) => void;
     onGameUpdate: (callback: (data: GameData) => void) => void;
@@ -147,6 +149,8 @@ export function createPokerNetworking(): PokerNetworking {
 
     socket.on('hands', () => { /* Ignore */ });
     socket.on('validOption', () => { /* Ignore */ });
+    socket.on('addBotResult', () => { /* Ignore - could add callback if needed */ });
+    socket.on('removeBotResult', () => { /* Ignore - could add callback if needed */ });
 
     instance = {
         connect: (name) => {
@@ -166,6 +170,14 @@ export function createPokerNetworking(): PokerNetworking {
 
         takeAction: (action) => {
             socket.emit('playerTurn', getActionValue(action));
+        },
+
+        addBot: (botName, stacksize) => {
+            socket.emit('addBot', { botName, stacksize, lobbyname: LOBBY_NAME });
+        },
+
+        removeBot: (botName) => {
+            socket.emit('removeBot', { botName });
         },
 
         onGameBegun: callback => callbacks.gameBegun = callback,

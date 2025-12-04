@@ -67,6 +67,7 @@ const Home: React.FC<HomeProps> = ({ }) => {
                 setUsername={setUsername}
                 connect={networking.connect}
                 startGame={networking.startGame}
+                addBot={networking.addBot}
             />;
         case 'game':
             return <Game

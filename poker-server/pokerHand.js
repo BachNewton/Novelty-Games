@@ -3,6 +3,8 @@ import Player from './player.js';
 import express from 'express';
 import handEvaluator from './handEvaluator.js';
 import { getio } from './server.js';
+import BotPlayer from './botPlayer.js';
+import PokerBot from './pokerBot.js';
 
 class pokerHand {
     constructor(game) {
@@ -651,7 +653,39 @@ class pokerHand {
             this.getCurrPlayer().setTurn(true);
             this.emitEverything();
 
-            this.io.to(this.getCurrPlayer().getSock()).emit('yourTurn', this.theGame.getTurnTime());
+            // Check if current player is a bot
+            if (BotPlayer.isBotSocketId(this.getCurrPlayer().getSock())) {
+                // Bot's turn - automatically make a decision after a short delay
+                console.log(this.getCurrPlayer().getName() + " (BOT) is making a decision...");
+                var self = this;
+                // Delay to make it feel more natural (1-3 seconds)
+                var delay = 1000 + Math.random() * 2000;
+                setTimeout(function () {
+                    try {
+                        var botDecision = PokerBot.makeDecision(self.getCurrPlayer(), self);
+                        console.log(self.getCurrPlayer().getName() + " (BOT) decided: " + botDecision);
+
+                        // Validate the decision
+                        if (self.validOption(botDecision)) {
+                            self.getCurrPlayer().setValTurn(botDecision);
+                            self.playerTurn(botDecision);
+                        } else {
+                            // Fallback to fold if invalid decision
+                            console.log("BOT decision invalid, folding");
+                            self.getCurrPlayer().setValTurn("fold");
+                            self.playerTurn("fold");
+                        }
+                    } catch (error) {
+                        console.error("Error in bot decision making:", error);
+                        // Fallback to fold on error
+                        self.getCurrPlayer().setValTurn("fold");
+                        self.playerTurn("fold");
+                    }
+                }, delay);
+            } else {
+                // Human player's turn - send them the turn notification
+                this.io.to(this.getCurrPlayer().getSock()).emit('yourTurn', this.theGame.getTurnTime());
+            }
         }
     }
 
