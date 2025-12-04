@@ -60,6 +60,8 @@ export class MonopolyState extends BoardGamesState { }
 
 export class PokerState extends BoardGamesState { }
 
+export class SherlockState extends BoardGamesState { }
+
 export enum VersionState {
     CURRENT,
     UNKNOWN,

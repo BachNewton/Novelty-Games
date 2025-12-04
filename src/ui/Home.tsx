@@ -13,10 +13,11 @@ import { createFreeMarketCommunicator } from '../mobile-games/free-market/logic/
 import { createStorer, StorageKey } from '../util/Storage';
 import { FreeMarketSave } from '../mobile-games/free-market/data/FreeMarketSave';
 import SubMenu from './SubMenu';
-import { State, VersionState, HomeState, MilleBornesState, TriviaState, Game2DState, Game3DState, ToolsState, BoardGamesState, FreeMarketState, LabyrinthState, PetsState, MobileGamesState, ToddlerTreasureHuntState, MonopolyState, PokerState } from './State';
+import { State, VersionState, HomeState, MilleBornesState, TriviaState, Game2DState, Game3DState, ToolsState, BoardGamesState, FreeMarketState, LabyrinthState, PetsState, MobileGamesState, ToddlerTreasureHuntState, MonopolyState, PokerState, SherlockState } from './State';
 import Labyrinth from '../board-games/labyrinth/ui/Labyrinth';
 import Monopoly from '../board-games/monopoly/ui/Home';
 import Poker from '../board-games/poker/ui/Home';
+import Sherlock from '../board-games/sherlock/ui/Home';
 import ProfileUi from './Profile';
 import { createLabyrinthCommunicator } from '../board-games/labyrinth/logic/LabyrinthCommunicator';
 import { APP_VERSION } from '../Versioning';
@@ -60,6 +61,7 @@ interface OnClickHandlers {
     onToddlerTreasureHuntClick: () => void;
     onMonopolyClick: () => void;
     onPokerClick: () => void;
+    onSherlockClick: () => void;
 }
 
 const Home: React.FC<HomeProps> = ({ updateCallbacks }) => {
@@ -106,7 +108,8 @@ const Home: React.FC<HomeProps> = ({ updateCallbacks }) => {
         onPetsClick: () => setState(new PetsState()),
         onToddlerTreasureHuntClick: () => setState(new ToddlerTreasureHuntState()),
         onMonopolyClick: () => setState(new MonopolyState()),
-        onPokerClick: () => setState(new PokerState())
+        onPokerClick: () => setState(new PokerState()),
+        onSherlockClick: () => setState(new SherlockState())
     };
 
     if (state instanceof TriviaState) {
@@ -211,6 +214,8 @@ function boardGamesUi(boardGamesState: BoardGamesState, onClickHandlers: OnClick
         return <Monopoly />;
     } else if (boardGamesState instanceof PokerState) {
         return <Poker />;
+    } else if (boardGamesState instanceof SherlockState) {
+        return <Sherlock onHomeButtonClicked={onClickHandlers.onHomeButtonClick} />;
     }
 
     return <SubMenu
@@ -220,7 +225,8 @@ function boardGamesUi(boardGamesState: BoardGamesState, onClickHandlers: OnClick
             { buttonText: 'Mille Bornes 🏎️', onClick: onClickHandlers.onMilleBornesClick },
             { buttonText: 'Labyrinth 🧩', onClick: onClickHandlers.onLabyrinthClick },
             { buttonText: 'Monopoly 🏦', onClick: onClickHandlers.onMonopolyClick },
-            { buttonText: 'Poker ♠️', onClick: onClickHandlers.onPokerClick }
+            { buttonText: 'Poker ♠️', onClick: onClickHandlers.onPokerClick },
+            { buttonText: 'Sherlock Holmes 🔍', onClick: onClickHandlers.onSherlockClick }
         ]}
     />;
 }
