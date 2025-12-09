@@ -42,7 +42,8 @@ export const TrainingUI: React.FC<TrainingUIProps> = ({
         minWidth: '300px',
         maxWidth: '400px',
         border: '2px solid #00FF00',
-        zIndex: 1000
+        zIndex: 1000,
+        pointerEvents: 'auto'
     };
 
     const buttonStyle: React.CSSProperties = {
