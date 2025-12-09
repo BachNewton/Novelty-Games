@@ -206,4 +206,14 @@ export class TronGame {
     public getAliveCount(): number {
         return this.state.players.filter(p => p.status === PlayerStatus.ALIVE).length;
     }
+
+    /**
+     * Update game dimensions (for window resize)
+     */
+    public updateDimensions(width: number, height: number): void {
+        this.config.width = width;
+        this.config.height = height;
+        this.state.width = width;
+        this.state.height = height;
+    }
 }

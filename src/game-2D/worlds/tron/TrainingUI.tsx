@@ -11,6 +11,7 @@ interface TrainingUIProps {
     onSave: () => void;
     onLoad: () => void;
     onExportStats: () => void;
+    onGenerationsChange: (generations: number) => void;
 }
 
 export const TrainingUI: React.FC<TrainingUIProps> = ({
@@ -22,7 +23,8 @@ export const TrainingUI: React.FC<TrainingUIProps> = ({
     onStop,
     onSave,
     onLoad,
-    onExportStats
+    onExportStats,
+    onGenerationsChange
 }) => {
     const [expanded, setExpanded] = useState(true);
 
@@ -74,6 +76,18 @@ export const TrainingUI: React.FC<TrainingUIProps> = ({
         position: 'relative'
     };
 
+    const inputStyle: React.CSSProperties = {
+        backgroundColor: '#111',
+        color: '#00FF00',
+        border: '1px solid #00FF00',
+        padding: '8px',
+        borderRadius: '4px',
+        fontFamily: 'monospace',
+        fontSize: '14px',
+        width: '100%',
+        marginTop: '10px'
+    };
+
     return (
         <div style={containerStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
@@ -88,6 +102,27 @@ export const TrainingUI: React.FC<TrainingUIProps> = ({
 
             {expanded && (
                 <>
+                    {/* Generation Config */}
+                    <div style={{ marginBottom: '15px' }}>
+                        <label style={{ display: 'block', marginBottom: '5px' }}>
+                            Generations:
+                        </label>
+                        <input
+                            type="number"
+                            min="1"
+                            max="1000"
+                            value={totalGenerations}
+                            onChange={(e) => onGenerationsChange(parseInt(e.target.value) || 100)}
+                            disabled={isTraining}
+                            style={{
+                                ...inputStyle,
+                                marginTop: '0',
+                                opacity: isTraining ? 0.5 : 1,
+                                cursor: isTraining ? 'not-allowed' : 'text'
+                            }}
+                        />
+                    </div>
+
                     {/* Progress Bar */}
                     <div style={{ marginBottom: '15px' }}>
                         <div style={{ marginBottom: '5px' }}>

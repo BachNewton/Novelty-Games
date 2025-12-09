@@ -23,9 +23,9 @@ export function createTronWorld(
     updateRoute(Route.TRON);
 
     const config: TronGameConfig = {
-        width: 800,
-        height: 600,
-        playerCount: 2,
+        width: canvas.width,
+        height: canvas.height,
+        playerCount: 4,
         speed: 2,
         gridSize: 2
     };
@@ -39,10 +39,12 @@ export function createTronWorld(
     let trainingStats: GenerationStats[] = [];
     let isTraining = false;
     let currentGeneration = 0;
-    const totalGenerations = 50;
+    let totalGenerations = 100;
 
     // AI players
     let aiPlayers: NeuralNetworkAI[] = [
+        new NeuralNetworkAI(),
+        new NeuralNetworkAI(),
         new NeuralNetworkAI(),
         new NeuralNetworkAI()
     ];
@@ -61,24 +63,29 @@ export function createTronWorld(
     const draw = () => {
         const state = game.getState();
 
+        // Update game dimensions to match canvas (for window resize)
+        if (state.width !== canvas.width || state.height !== canvas.height) {
+            game.updateDimensions(canvas.width, canvas.height);
+        }
+
         // Clear canvas
         ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, state.width, state.height);
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         // Draw grid (optional, subtle)
         ctx.strokeStyle = '#111111';
         ctx.lineWidth = 1;
         const gridSize = 50;
-        for (let x = 0; x < state.width; x += gridSize) {
+        for (let x = 0; x < canvas.width; x += gridSize) {
             ctx.beginPath();
             ctx.moveTo(x, 0);
-            ctx.lineTo(x, state.height);
+            ctx.lineTo(x, canvas.height);
             ctx.stroke();
         }
-        for (let y = 0; y < state.height; y += gridSize) {
+        for (let y = 0; y < canvas.height; y += gridSize) {
             ctx.beginPath();
             ctx.moveTo(0, y);
-            ctx.lineTo(state.width, y);
+            ctx.lineTo(canvas.width, y);
             ctx.stroke();
         }
 
@@ -124,7 +131,7 @@ export function createTronWorld(
         // Draw game over message
         if (state.isGameOver) {
             ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-            ctx.fillRect(0, state.height / 2 - 50, state.width, 100);
+            ctx.fillRect(0, canvas.height / 2 - 50, canvas.width, 100);
 
             ctx.fillStyle = '#00FFFF';
             ctx.font = 'bold 48px monospace';
@@ -134,14 +141,14 @@ export function createTronWorld(
             if (state.winner !== null) {
                 const winner = state.players[state.winner];
                 ctx.fillStyle = winner.color;
-                ctx.fillText(`Player ${state.winner + 1} Wins!`, state.width / 2, state.height / 2 - 10);
+                ctx.fillText(`Player ${state.winner + 1} Wins!`, canvas.width / 2, canvas.height / 2 - 10);
             } else {
-                ctx.fillText('Draw!', state.width / 2, state.height / 2 - 10);
+                ctx.fillText('Draw!', canvas.width / 2, canvas.height / 2 - 10);
             }
 
             ctx.font = '20px monospace';
             ctx.fillStyle = '#FFFFFF';
-            ctx.fillText('Press SPACE to restart', state.width / 2, state.height / 2 + 30);
+            ctx.fillText('Press SPACE to restart', canvas.width / 2, canvas.height / 2 + 30);
         }
 
         // Draw HUD
@@ -189,8 +196,8 @@ export function createTronWorld(
                 const aiDecision = aiPlayers[1].decide(game.getState(), 1);
                 inputs.set(1, aiDecision);
             } else if (gameMode === GameMode.AI_VS_AI) {
-                // Both AI
-                for (let i = 0; i < 2; i++) {
+                // All AI
+                for (let i = 0; i < config.playerCount; i++) {
                     const aiDecision = aiPlayers[i].decide(game.getState(), i);
                     inputs.set(i, aiDecision);
                 }
@@ -245,11 +252,13 @@ export function createTronWorld(
                 onTrainingComplete: (finalStats) => {
                     isTraining = false;
                     const bestAI = trainer!.getBestAI() as NeuralNetworkAI;
-                    aiPlayers[0] = bestAI;
-                    aiPlayers[1] = bestAI.clone() as NeuralNetworkAI;
+                    // Replace all AIs with trained ones
+                    for (let i = 0; i < aiPlayers.length; i++) {
+                        aiPlayers[i] = bestAI.clone() as NeuralNetworkAI;
+                    }
                     gameMode = GameMode.AI_VS_AI;
                     game.reset();
-                    alert('Training complete! Watch the trained AIs compete!');
+                    console.log('Training complete! Watch the trained AIs compete!');
                 }
             });
         }, 100);
@@ -267,7 +276,6 @@ export function createTronWorld(
             const aiData = trainer.exportBestAI();
             bestAIData = aiData;
             console.log('Best AI saved to memory');
-            alert('Best AI saved to memory!');
         }
     };
 
@@ -283,9 +291,10 @@ export function createTronWorld(
                     try {
                         const aiData = event.target?.result as string;
                         const loadedAI = TrainingMode.loadAI(aiData);
-                        aiPlayers[0] = loadedAI;
-                        aiPlayers[1] = loadedAI.clone() as NeuralNetworkAI;
-                        alert('AI loaded successfully!');
+                        for (let i = 0; i < aiPlayers.length; i++) {
+                            aiPlayers[i] = loadedAI.clone() as NeuralNetworkAI;
+                        }
+                        console.log('AI loaded successfully!');
                     } catch (error) {
                         alert('Error loading AI: ' + error);
                     }
@@ -300,7 +309,12 @@ export function createTronWorld(
         if (trainer) {
             const statsData = trainer.exportStats();
             console.log('Training stats:', statsData);
-            alert('Stats logged to console!');
+        }
+    };
+
+    const setGenerationCount = (count: number) => {
+        if (!isTraining) {
+            totalGenerations = Math.max(1, Math.min(1000, count));
         }
     };
 
@@ -324,7 +338,8 @@ export function createTronWorld(
         onStop: stopTraining,
         onSave: saveBestAI,
         onLoad: loadAI,
-        onExportStats: exportStats
+        onExportStats: exportStats,
+        onGenerationsChange: setGenerationCount
     });
 
     return {
