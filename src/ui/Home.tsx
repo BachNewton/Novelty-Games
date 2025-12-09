@@ -262,6 +262,7 @@ function getInitialState(): State {
         case Route.CAT:
         case Route.PLATFORMER:
         case Route.RPG:
+        case Route.TRON:
             return new Game2DState();
         case Route.MUSIC_PLAYER:
         case Route.FORTNITE_FESTIVAL:
