@@ -10,6 +10,7 @@ import { createCamera } from "../worlds/Camera";
 import { createKeyboardInput } from "../../util/input/Keyboard";
 import { createRpgWorld } from "../worlds/rpg/RpgWorld";
 import { createMouseInput } from "../../util/input/Mouse";
+import { createTronWorld } from "../worlds/tron/TronWorld";
 
 interface Game2DProps {
     goHome: () => void;
@@ -79,6 +80,12 @@ function createGameWorld(gameWorldType: GameWorldType, canvas: HTMLCanvasElement
                 drawer,
                 createKeyboardInput(),
                 createMouseInput()
+            );
+        case GameWorldType.TRON:
+            return createTronWorld(
+                canvas,
+                ctx,
+                createKeyboardInput()
             );
         default:
             throw new Error(`GameWorldType not supported: ${gameWorldType}`);
