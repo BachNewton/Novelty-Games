@@ -47,6 +47,10 @@ export function createTronWorld(
         new NeuralNetworkAI()
     ];
 
+    // In-memory storage for training data
+    let savedAISnapshots: Map<number, string> = new Map(); // generation -> AI data
+    let bestAIData: string | null = null;
+
     // Setup keyboard controls
     keyboard.addKeyListener((key: Key) => {
         if (key === Key.SPACE) {
@@ -234,8 +238,9 @@ export function createTronWorld(
                     currentGeneration = gen;
                 },
                 onSave: (gen, aiData) => {
-                    console.log(`Saved best AI at generation ${gen}`);
-                    downloadJSON(aiData, `tron-ai-gen${gen}.json`);
+                    console.log(`Saved best AI at generation ${gen} (in memory)`);
+                    savedAISnapshots.set(gen, aiData);
+                    bestAIData = aiData; // Keep track of the latest best AI
                 },
                 onTrainingComplete: (finalStats) => {
                     isTraining = false;
@@ -260,8 +265,9 @@ export function createTronWorld(
     const saveBestAI = () => {
         if (trainer) {
             const aiData = trainer.exportBestAI();
-            downloadJSON(aiData, `tron-ai-best.json`);
-            alert('Best AI saved!');
+            bestAIData = aiData;
+            console.log('Best AI saved to memory');
+            alert('Best AI saved to memory!');
         }
     };
 
@@ -293,8 +299,8 @@ export function createTronWorld(
     const exportStats = () => {
         if (trainer) {
             const statsData = trainer.exportStats();
-            downloadJSON(statsData, 'tron-training-stats.json');
-            alert('Stats exported!');
+            console.log('Training stats:', statsData);
+            alert('Stats logged to console!');
         }
     };
 
