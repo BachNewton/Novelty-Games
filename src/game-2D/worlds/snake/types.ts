@@ -31,3 +31,6 @@ export const MIN_SPEED_MULTIPLIER = 0.5;
 export const MAX_SPEED_MULTIPLIER = 1000;
 export const SPEED_STEP = 0.5;
 export const POINTS_PER_FOOD = 10;
+
+// Re-export parallel training types for convenience
+export type { ParallelTrainingStats, WorkerStats } from './workers/WorkerMessages';

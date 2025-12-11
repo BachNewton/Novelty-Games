@@ -1,6 +1,6 @@
 // Snake game rendering logic
 
-import { SnakeGameState, MAX_SPEED_MULTIPLIER } from './types';
+import { SnakeGameState, MAX_SPEED_MULTIPLIER, ParallelTrainingStats } from './types';
 import { SnakeAI } from './SnakeAI';
 
 export interface RenderContext {
@@ -10,6 +10,7 @@ export interface RenderContext {
     speedMultiplier: number;
     headlessMode: boolean;
     isPlayingPreview: boolean;
+    parallelStats: ParallelTrainingStats | null;
 }
 
 export class SnakeRenderer {
@@ -182,7 +183,7 @@ export class SnakeRenderer {
     }
 
     private drawHeadlessStatus(context: RenderContext): void {
-        const { ai } = context;
+        const { ai, parallelStats } = context;
 
         // Clear canvas
         this.ctx.fillStyle = '#0f0f23';
@@ -190,38 +191,63 @@ export class SnakeRenderer {
 
         if (!ai) return;
 
-        const stats = ai.getStats();
+        // Use parallel stats if available, otherwise fall back to local AI stats
+        const isParallel = parallelStats !== null && parallelStats.isTraining;
+        const localStats = ai.getStats();
 
         // Title
         this.ctx.fillStyle = '#60a5fa';
         this.ctx.font = `bold ${this.canvas.height * 0.06}px sans-serif`;
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
-        this.ctx.fillText('HEADLESS TRAINING MODE', this.canvas.width / 2, this.canvas.height * 0.15);
+        this.ctx.fillText(isParallel ? 'PARALLEL TRAINING MODE' : 'HEADLESS TRAINING MODE', this.canvas.width / 2, this.canvas.height * 0.12);
 
         // Stats
-        const fontSize = this.canvas.height * 0.04;
+        const fontSize = this.canvas.height * 0.035;
         this.ctx.font = `${fontSize}px sans-serif`;
         this.ctx.fillStyle = 'white';
 
-        let y = this.canvas.height * 0.35;
-        this.ctx.fillText(`Games Played: ${stats.gamesPlayed}`, this.canvas.width / 2, y);
-        y += fontSize * 1.5;
-        this.ctx.fillText(`Best Score: ${stats.bestScore}`, this.canvas.width / 2, y);
-        y += fontSize * 1.5;
-        this.ctx.fillText(`Avg Score: ${stats.averageScore.toFixed(1)}`, this.canvas.width / 2, y);
-        y += fontSize * 1.5;
-        this.ctx.fillText(`Exploration: ${(stats.explorationRate * 100).toFixed(1)}%`, this.canvas.width / 2, y);
-        y += fontSize * 1.5;
+        let y = this.canvas.height * 0.28;
 
+        if (isParallel) {
+            // Parallel training stats
+            this.ctx.fillStyle = '#22c55e';
+            this.ctx.fillText(`Workers: ${parallelStats.activeWorkers}/${parallelStats.workerCount}`, this.canvas.width / 2, y);
+            y += fontSize * 1.4;
+            this.ctx.fillStyle = '#fbbf24';
+            this.ctx.fillText(`Games/sec: ${parallelStats.gamesPerSecond.toFixed(1)}`, this.canvas.width / 2, y);
+            y += fontSize * 1.4;
+            this.ctx.fillStyle = 'white';
+            this.ctx.fillText(`Total Games: ${parallelStats.totalGamesPlayed.toLocaleString()}`, this.canvas.width / 2, y);
+            y += fontSize * 1.4;
+            this.ctx.fillText(`Best Score: ${parallelStats.bestScore}`, this.canvas.width / 2, y);
+            y += fontSize * 1.4;
+            this.ctx.fillText(`Avg Score: ${parallelStats.averageScore.toFixed(1)}`, this.canvas.width / 2, y);
+            y += fontSize * 1.4;
+            this.ctx.fillText(`Exploration: ${(parallelStats.explorationRate * 100).toFixed(1)}%`, this.canvas.width / 2, y);
+            y += fontSize * 1.4;
+            this.ctx.fillStyle = '#60a5fa';
+            this.ctx.fillText(`Buffer: ${parallelStats.experiencesInBuffer.toLocaleString()} experiences`, this.canvas.width / 2, y);
+        } else {
+            // Legacy single-threaded stats
+            this.ctx.fillText(`Games Played: ${localStats.gamesPlayed}`, this.canvas.width / 2, y);
+            y += fontSize * 1.5;
+            this.ctx.fillText(`Best Score: ${localStats.bestScore}`, this.canvas.width / 2, y);
+            y += fontSize * 1.5;
+            this.ctx.fillText(`Avg Score: ${localStats.averageScore.toFixed(1)}`, this.canvas.width / 2, y);
+            y += fontSize * 1.5;
+            this.ctx.fillText(`Exploration: ${(localStats.explorationRate * 100).toFixed(1)}%`, this.canvas.width / 2, y);
+        }
+
+        y = this.canvas.height * 0.78;
         // Show info about preview behavior
         this.ctx.fillStyle = '#fbbf24';
         this.ctx.fillText(`Preview on new high score`, this.canvas.width / 2, y);
 
         // Instructions
-        this.ctx.font = `${fontSize * 0.6}px sans-serif`;
+        this.ctx.font = `${fontSize * 0.7}px sans-serif`;
         this.ctx.fillStyle = '#9ca3af';
-        this.ctx.fillText(`Press 'H' to exit headless mode`, this.canvas.width / 2, this.canvas.height * 0.85);
+        this.ctx.fillText(`Press 'H' to exit`, this.canvas.width / 2, this.canvas.height * 0.88);
     }
 
     private drawGameOver(context: RenderContext): void {

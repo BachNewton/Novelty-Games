@@ -7,6 +7,7 @@ export interface GameWorld extends GameObject {
     mouseEvents?: MouseEvents;
     touchEvents?: TouchEvents;
     overlay?: JSX.Element;
+    cleanup?(): void;
 }
 
 export interface MouseEvents {

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { SnakeAI } from "../SnakeAI";
+import { ParallelTrainingStats } from "../types";
 
 interface AIVisualizationProps {
     getAI: () => SnakeAI | null;
@@ -7,6 +8,7 @@ interface AIVisualizationProps {
     getVisible: () => boolean;
     setVisible: (visible: boolean) => void;
     onResetAI: () => void;
+    getParallelStats?: () => ParallelTrainingStats | null;
 }
 
 // 31 input features for the neural network:
@@ -59,9 +61,10 @@ const FEATURE_NAMES = [
 
 const DIRECTION_NAMES = ["UP", "DOWN", "LEFT", "RIGHT"];
 
-export function AIVisualization({ getAI, getAIMode, getVisible, setVisible, onResetAI }: AIVisualizationProps) {
+export function AIVisualization({ getAI, getAIMode, getVisible, setVisible, onResetAI, getParallelStats }: AIVisualizationProps) {
     const [stats, setStats] = useState<ReturnType<SnakeAI['getStats']> | null>(null);
     const [decisionInfo, setDecisionInfo] = useState<ReturnType<SnakeAI['getDecisionInfo']> | null>(null);
+    const [parallelStats, setParallelStats] = useState<ParallelTrainingStats | null>(null);
     const [showFeatures, setShowFeatures] = useState(true);
     const [visible, setVisibleState] = useState(false);
 
@@ -98,10 +101,15 @@ export function AIVisualization({ getAI, getAIMode, getVisible, setVisible, onRe
                 setStats(null);
                 setDecisionInfo(null);
             }
+
+            // Get parallel training stats if available
+            if (getParallelStats) {
+                setParallelStats(getParallelStats());
+            }
         }, 100); // Update 10 times per second
 
         return () => clearInterval(interval);
-    }, [getAI, getAIMode, visible]);
+    }, [getAI, getAIMode, getParallelStats, visible]);
 
     const ai = getAI();
 
@@ -175,6 +183,40 @@ export function AIVisualization({ getAI, getAIMode, getVisible, setVisible, onRe
 
             {stats && (
                 <>
+                    {/* Parallel Training Stats (shown when parallel mode active) */}
+                    {parallelStats && parallelStats.isTraining && (
+                        <div style={{ ...sectionStyle, backgroundColor: 'rgba(34, 197, 94, 0.15)', border: '1px solid #22c55e' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                                <strong style={{ color: '#22c55e' }}>Parallel Training</strong>
+                                <span style={{ fontSize: '10px', color: parallelStats.isPaused ? '#fbbf24' : '#22c55e' }}>
+                                    {parallelStats.isPaused ? 'PAUSED' : 'ACTIVE'}
+                                </span>
+                            </div>
+                            <div>Workers: {parallelStats.activeWorkers}/{parallelStats.workerCount}</div>
+                            <div style={{ color: '#22c55e', fontWeight: 'bold' }}>
+                                Games/sec: {parallelStats.gamesPerSecond.toFixed(1)}
+                            </div>
+                            <div>Total Games: {parallelStats.totalGamesPlayed.toLocaleString()}</div>
+                            <div>Buffer: {parallelStats.experiencesInBuffer.toLocaleString()} experiences</div>
+                            <div>Best Score: {parallelStats.bestScore}</div>
+                            <div>Exploration: {(parallelStats.explorationRate * 100).toFixed(1)}%</div>
+
+                            {/* Per-worker stats (collapsed by default) */}
+                            {parallelStats.workerStats.length > 0 && (
+                                <details style={{ marginTop: '10px', fontSize: '10px' }}>
+                                    <summary style={{ cursor: 'pointer', color: '#9ca3af' }}>Worker Details</summary>
+                                    <div style={{ marginTop: '5px', paddingLeft: '10px' }}>
+                                        {parallelStats.workerStats.map((ws, idx) => (
+                                            <div key={idx} style={{ marginBottom: '3px' }}>
+                                                Worker {idx}: {ws.gamesPerSecond.toFixed(1)} g/s, best: {ws.bestScore}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </details>
+                            )}
+                        </div>
+                    )}
+
                     {/* Statistics Section */}
                     <div style={sectionStyle}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
@@ -376,13 +418,25 @@ function ScoreGraph({ scores }: { scores: number[] }) {
     );
 }
 
+let overlayInstanceId = 0;
+
 export function createAIVisualizationOverlay(
     getAI: () => SnakeAI | null,
     getAIMode: () => boolean,
     getVisible: () => boolean,
     setVisible: (visible: boolean) => void,
-    onResetAI: () => void
+    onResetAI: () => void,
+    getParallelStats?: () => ParallelTrainingStats | null
 ): JSX.Element {
-    return <AIVisualization getAI={getAI} getAIMode={getAIMode} getVisible={getVisible} setVisible={setVisible} onResetAI={onResetAI} />;
+    const instanceKey = ++overlayInstanceId;
+    return <AIVisualization
+        key={instanceKey}
+        getAI={getAI}
+        getAIMode={getAIMode}
+        getVisible={getVisible}
+        setVisible={setVisible}
+        onResetAI={onResetAI}
+        getParallelStats={getParallelStats}
+    />;
 }
 

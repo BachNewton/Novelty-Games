@@ -46,6 +46,7 @@ const Game2D: React.FC<Game2DProps> = ({ goHome, gameWorldType }) => {
         return () => {
             window.removeEventListener('resize', resizeCanvas);
             cleanupAnimation();
+            gameWorld.cleanup?.();
         };
     }, []);
 

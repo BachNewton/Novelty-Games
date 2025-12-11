@@ -4,10 +4,11 @@ import { SnakeAI } from "./SnakeAI";
 import { createSnakeAIStorage, SnakeAISaveData } from "./SnakeAIStorage";
 import { createAIVisualizationOverlay } from "./ui/AIVisualization";
 import { createMobileControlsOverlay, createCombinedOverlay, MobileControlsCallbacks } from "./ui/MobileControls";
-import { Direction, Position, SnakeGameState, GAME_SPEED_MS, MIN_SPEED_MULTIPLIER, MAX_SPEED_MULTIPLIER, SPEED_STEP } from "./types";
+import { Direction, Position, SnakeGameState, GAME_SPEED_MS, MIN_SPEED_MULTIPLIER, MAX_SPEED_MULTIPLIER, SPEED_STEP, ParallelTrainingStats } from "./types";
 import { SnakeGame, FoodGenerator, RandomFoodGenerator } from "./SnakeGame";
 import { SnakeRenderer, RenderContext } from "./SnakeRenderer";
 import { SnakeInput, InputCallbacks } from "./SnakeInput";
+import { createSnakeTrainingCoordinator, SnakeTrainingCoordinator } from "./training/SnakeTrainingCoordinator";
 
 // Re-export types for backward compatibility
 export { Direction } from "./types";
@@ -82,9 +83,13 @@ export class SnakeWorld implements GameWorld {
     private lastStateBeforeMove: number[] | null = null;
     private lastActionBeforeMove: number | null = null;
 
-    // Headless training state
+    // Headless/Parallel training state
     private headlessMode: boolean = false;
     private isPlayingPreview: boolean = false;
+    private trainingCoordinator: SnakeTrainingCoordinator | null = null;
+    private parallelTrainingStats: ParallelTrainingStats | null = null;
+    private useParallelTraining: boolean = true; // Use parallel by default if workers available
+    // Legacy single-threaded fallback properties
     private headlessTrainingHandle: number | null = null;
     private headlessStepsPerFrame: number = 100;
 
@@ -125,6 +130,10 @@ export class SnakeWorld implements GameWorld {
         this.input.cleanup();
         this.stopAITraining();
         this.stopHeadlessTraining();
+        if (this.trainingCoordinator) {
+            this.trainingCoordinator.stop();
+            this.trainingCoordinator = null;
+        }
     }
 
     public toggleAIMode(): void {
@@ -146,9 +155,18 @@ export class SnakeWorld implements GameWorld {
 
         this.headlessMode = !this.headlessMode;
         if (this.headlessMode) {
-            this.startHeadlessTraining();
+            // Check if Web Workers are available
+            if (this.useParallelTraining && typeof Worker !== 'undefined') {
+                this.startParallelTraining();
+            } else {
+                this.startHeadlessTraining();
+            }
         } else {
-            this.stopHeadlessTraining();
+            if (this.trainingCoordinator) {
+                this.stopParallelTraining();
+            } else {
+                this.stopHeadlessTraining();
+            }
             this.isPlayingPreview = false;
             this.clearRecording();
         }
@@ -164,6 +182,14 @@ export class SnakeWorld implements GameWorld {
 
     public getHeadlessMode(): boolean {
         return this.headlessMode;
+    }
+
+    public getParallelTrainingStats(): ParallelTrainingStats | null {
+        return this.parallelTrainingStats;
+    }
+
+    public isUsingParallelTraining(): boolean {
+        return this.trainingCoordinator !== null;
     }
 
     public getSpeedMultiplier(): number {
@@ -279,14 +305,63 @@ export class SnakeWorld implements GameWorld {
     }
 
     private stopHeadlessTraining(): void {
+        // Legacy single-threaded headless mode fallback
         if (this.headlessTrainingHandle !== null) {
             cancelAnimationFrame(this.headlessTrainingHandle);
             this.headlessTrainingHandle = null;
         }
     }
 
+    private startParallelTraining(): void {
+        if (!this.ai) return;
+
+        // Prevent double-start
+        if (this.trainingCoordinator) {
+            console.warn('[SnakeWorld] startParallelTraining called but coordinator already exists');
+            return;
+        }
+
+        // Sync current weights to coordinator
+        const weights = this.ai.getWeights();
+
+        this.trainingCoordinator = createSnakeTrainingCoordinator(
+            (stats) => {
+                this.parallelTrainingStats = stats;
+            },
+            weights
+        );
+
+        // Set up preview callback
+        this.trainingCoordinator.onPreviewReady = (moveHistory, foodHistory, score) => {
+            this.previewMoveHistory = moveHistory;
+            this.previewFoodHistory = foodHistory;
+            this.lastPreviewScore = score;
+            this.startPreview();
+        };
+
+        this.trainingCoordinator.start();
+    }
+
+    private stopParallelTraining(): void {
+        if (!this.trainingCoordinator) return;
+
+        // Sync weights back to local AI before stopping
+        if (this.ai) {
+            const weights = this.trainingCoordinator.getWeights();
+            this.ai.setWeights(weights);
+
+            // Save immediately
+            this.saveAI();
+        }
+
+        this.trainingCoordinator.stop();
+        this.trainingCoordinator = null;
+        this.parallelTrainingStats = null;
+    }
+
     private startPreview(): void {
-        this.stopHeadlessTraining();
+        // Parallel training pauses workers via coordinator callback
+        // Legacy headless was already stopped
 
         this.isPlayingPreview = true;
         this.previewPlaybackIndex = 0;
@@ -296,10 +371,8 @@ export class SnakeWorld implements GameWorld {
         const replayGenerator = new ReplayFoodGenerator(this.previewFoodHistory);
         this.game.setFoodGenerator(replayGenerator);
 
-        // Restore initial state
-        if (this.previewInitialState) {
-            this.game.resetWithState(this.previewInitialState);
-        }
+        // Reset game for replay
+        this.game.reset(this.canvas.width, this.canvas.height);
     }
 
     private clearRecording(): void {
@@ -338,14 +411,24 @@ export class SnakeWorld implements GameWorld {
         }
     }
 
+    private instanceId = Math.random().toString(36).substring(7);
+    private drawCallCount = 0;
+
     public draw(): void {
+        this.drawCallCount++;
+        // Log periodically to debug which instance is being drawn
+        if (this.drawCallCount % 300 === 1) {
+            console.log(`[SnakeWorld ${this.instanceId}] draw() called, headlessMode=${this.headlessMode}, parallelStats=${this.parallelTrainingStats ? 'set' : 'null'}, coordinatorActive=${this.trainingCoordinator !== null}`);
+        }
+
         const renderContext: RenderContext = {
             gameState: this.game.getState() as SnakeGameState,
             aiMode: this.aiMode,
             ai: this.ai,
             speedMultiplier: this.speedMultiplier,
             headlessMode: this.headlessMode,
-            isPlayingPreview: this.isPlayingPreview
+            isPlayingPreview: this.isPlayingPreview,
+            parallelStats: this.parallelTrainingStats
         };
 
         this.renderer.draw(renderContext);
@@ -426,7 +509,11 @@ export class SnakeWorld implements GameWorld {
                 this.isPlayingPreview = false;
                 this.clearRecording();
 
-                if (this.headlessMode) {
+                // Resume parallel training if using coordinator
+                if (this.trainingCoordinator) {
+                    this.trainingCoordinator.resume();
+                } else if (this.headlessMode) {
+                    // Legacy single-threaded mode
                     this.game.setFoodGenerator(this.recordingFoodGenerator);
                     this.startHeadlessTraining();
                 }
@@ -434,22 +521,25 @@ export class SnakeWorld implements GameWorld {
                 return;
             }
 
-            const currentScore = this.game.getScore();
-            const oldBestScore = this.ai.getStats().bestScore;
+            // Non-preview game over handling (only for non-parallel mode)
+            if (!this.trainingCoordinator) {
+                const currentScore = this.game.getScore();
+                const oldBestScore = this.ai.getStats().bestScore;
 
-            const shouldShowPreview = this.headlessMode &&
-                currentScore > oldBestScore &&
-                currentScore > this.lastPreviewScore;
+                const shouldShowPreview = this.headlessMode &&
+                    currentScore > oldBestScore &&
+                    currentScore > this.lastPreviewScore;
 
-            if (shouldShowPreview) {
-                this.lastPreviewScore = currentScore;
-                this.previewFoodHistory = this.recordingFoodGenerator.getHistory();
-            }
+                if (shouldShowPreview) {
+                    this.lastPreviewScore = currentScore;
+                    this.previewFoodHistory = this.recordingFoodGenerator.getHistory();
+                }
 
-            if (shouldShowPreview && this.previewMoveHistory.length > 0) {
-                this.startPreview();
-            } else {
-                this.restartGame();
+                if (shouldShowPreview && this.previewMoveHistory.length > 0) {
+                    this.startPreview();
+                } else {
+                    this.restartGame();
+                }
             }
         }
     }
@@ -457,6 +547,8 @@ export class SnakeWorld implements GameWorld {
     public update(deltaTime: number): void {
         this.game.updateCellSize(this.canvas.width, this.canvas.height);
 
+        // In parallel training mode, workers handle the training
+        // Only process local game steps during preview replay
         if (this.headlessMode && !this.isPlayingPreview) {
             return;
         }
@@ -570,7 +662,8 @@ export class SnakeWorld implements GameWorld {
             () => this.aiMode,
             () => this.showVisualization,
             (visible: boolean) => { this.showVisualization = visible; },
-            () => { this.resetAI(); }
+            () => { this.resetAI(); },
+            () => this.getParallelTrainingStats()
         ) : null;
 
         const mobileControls = createMobileControlsOverlay(mobileCallbacks);
