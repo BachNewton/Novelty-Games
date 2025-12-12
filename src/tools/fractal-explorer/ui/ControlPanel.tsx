@@ -1,19 +1,28 @@
 import { FractalType, FRACTAL_CONFIGS } from '../data/FractalTypes';
 import { ColorPalette, COLOR_PALETTES } from '../data/ColorPalettes';
+import { PrecisionMode, PRECISION_CONFIGS } from '../data/PrecisionModes';
 
 interface ControlPanelProps {
     fractalType: FractalType;
     paletteId: string;
+    precisionMode: PrecisionMode;
+    maxIterations: number;
     onFractalTypeChange: (type: FractalType) => void;
     onPaletteChange: (paletteId: string) => void;
+    onPrecisionModeChange: (mode: PrecisionMode) => void;
+    onMaxIterationsChange: (iterations: number) => void;
     onClose: () => void;
 }
 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
     fractalType,
     paletteId,
+    precisionMode,
+    maxIterations,
     onFractalTypeChange,
     onPaletteChange,
+    onPrecisionModeChange,
+    onMaxIterationsChange,
     onClose
 }) => {
     const overlayStyle: React.CSSProperties = {
@@ -88,6 +97,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     };
 
     const fractalTypes = Object.keys(FRACTAL_CONFIGS) as FractalType[];
+    const precisionModes = Object.keys(PRECISION_CONFIGS) as PrecisionMode[];
 
     return (
         <>
@@ -131,6 +141,43 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                             </option>
                         ))}
                     </select>
+                </div>
+
+                <div style={sectionStyle}>
+                    <label style={labelStyle}>Precision Mode</label>
+                    <select
+                        style={selectStyle}
+                        value={precisionMode}
+                        onChange={(e) => onPrecisionModeChange(e.target.value as PrecisionMode)}
+                    >
+                        {precisionModes.map((mode) => (
+                            <option key={mode} value={mode}>
+                                {PRECISION_CONFIGS[mode].name}
+                            </option>
+                        ))}
+                    </select>
+                    <div style={descriptionStyle}>
+                        {PRECISION_CONFIGS[precisionMode].description}
+                    </div>
+                </div>
+
+                <div style={sectionStyle}>
+                    <label style={labelStyle}>Max Iterations: {maxIterations}</label>
+                    <input
+                        type="range"
+                        min="100"
+                        max="5000"
+                        step="100"
+                        value={maxIterations}
+                        onChange={(e) => onMaxIterationsChange(Number(e.target.value))}
+                        style={{
+                            width: '100%',
+                            cursor: 'pointer'
+                        }}
+                    />
+                    <div style={descriptionStyle}>
+                        Higher values show more detail but reduce performance
+                    </div>
                 </div>
 
                 <div style={{ ...sectionStyle, marginTop: '40px', color: '#666', fontSize: '0.85em' }}>

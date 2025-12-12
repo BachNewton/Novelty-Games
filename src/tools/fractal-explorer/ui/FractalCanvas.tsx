@@ -1,50 +1,87 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
+import Decimal from 'decimal.js';
 import { FractalType, FRACTAL_CONFIGS } from '../data/FractalTypes';
-import { WebGLRenderer } from '../logic/WebGLRenderer';
+import { PrecisionMode, PRECISION_CONFIGS } from '../data/PrecisionModes';
+import { WebGPURenderer } from '../logic/WebGPURenderer';
+
+// Configure Decimal for high precision
+Decimal.set({ precision: 50 });
 
 interface FractalCanvasProps {
     fractalType: FractalType;
     paletteId: string;
     maxIterations: number;
+    precisionMode: PrecisionMode;
     juliaReal?: number;
     juliaImag?: number;
+    onZoomChange?: (zoom: number) => void;
+    fpsRef?: React.RefObject<HTMLDivElement>;
 }
 
 interface ViewportState {
-    centerReal: number;
-    centerImag: number;
-    zoom: number;
+    centerReal: Decimal;
+    centerImag: Decimal;
+    zoom: Decimal;
 }
 
 export const FractalCanvas: React.FC<FractalCanvasProps> = ({
     fractalType,
     paletteId,
     maxIterations,
+    precisionMode,
     juliaReal,
-    juliaImag
+    juliaImag,
+    onZoomChange,
+    fpsRef
 }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const rendererRef = useRef<WebGLRenderer | null>(null);
+    const rendererRef = useRef<WebGPURenderer | null>(null);
     const viewportRef = useRef<ViewportState | null>(null);
     const isDraggingRef = useRef(false);
     const lastMousePosRef = useRef({ x: 0, y: 0 });
     const lastTouchDistanceRef = useRef(0);
     const animationFrameRef = useRef<number | null>(null);
+    const initializingRef = useRef(false);
+    const [initError, setInitError] = useState<string | null>(null);
+
+    // FPS tracking
+    const fpsTrackingRef = useRef({ frameCount: 0, lastTime: performance.now() });
+    const renderLoopRef = useRef<number | null>(null);
 
     // Store props in ref for use in callbacks
-    const propsRef = useRef({ fractalType, paletteId, maxIterations, juliaReal, juliaImag });
-    propsRef.current = { fractalType, paletteId, maxIterations, juliaReal, juliaImag };
+    const propsRef = useRef({ fractalType, paletteId, maxIterations, precisionMode, juliaReal, juliaImag, onZoomChange, fpsRef });
+    propsRef.current = { fractalType, paletteId, maxIterations, precisionMode, juliaReal, juliaImag, onZoomChange, fpsRef };
 
-    // Render the fractal
-    const render = useCallback(() => {
+    // Update FPS counter - direct DOM manipulation, no React state
+    const updateFps = useCallback(() => {
+        const now = performance.now();
+        fpsTrackingRef.current.frameCount++;
+
+        const elapsed = now - fpsTrackingRef.current.lastTime;
+        if (elapsed >= 500) {
+            const fps = Math.round((fpsTrackingRef.current.frameCount * 1000) / elapsed);
+            fpsTrackingRef.current.frameCount = 0;
+            fpsTrackingRef.current.lastTime = now;
+
+            const fpsElement = propsRef.current.fpsRef?.current;
+            if (fpsElement) {
+                fpsElement.textContent = `${fps} FPS`;
+            }
+        }
+    }, []);
+
+    // Render the fractal (single frame)
+    const renderFrame = useCallback(() => {
         if (!rendererRef.current || !viewportRef.current) return;
 
         const props = propsRef.current;
         const config = FRACTAL_CONFIGS[props.fractalType];
 
+        // Update precision mode on renderer
+        rendererRef.current.setPrecision(props.precisionMode);
+
         // Dynamically increase iterations based on zoom level for deeper detail
-        // More zoom = more iterations needed to see the fine structure
-        const zoomLevel = Math.log10(viewportRef.current.zoom);
+        const zoomLevel = Math.log10(viewportRef.current.zoom.toNumber());
         const dynamicIterations = Math.min(
             10000,
             Math.max(props.maxIterations, Math.floor(props.maxIterations * (1 + zoomLevel * 0.5)))
@@ -60,98 +97,151 @@ export const FractalCanvas: React.FC<FractalCanvasProps> = ({
             juliaReal: props.juliaReal ?? config.juliaC?.real ?? -0.7,
             juliaImag: props.juliaImag ?? config.juliaC?.imag ?? 0.27015
         });
+
+        updateFps();
+    }, [updateFps]);
+
+    // Continuous render loop for FPS tracking
+    const startRenderLoop = useCallback(() => {
+        const loop = () => {
+            renderFrame();
+            renderLoopRef.current = requestAnimationFrame(loop);
+        };
+        renderLoopRef.current = requestAnimationFrame(loop);
+    }, [renderFrame]);
+
+    const stopRenderLoop = useCallback(() => {
+        if (renderLoopRef.current) {
+            cancelAnimationFrame(renderLoopRef.current);
+            renderLoopRef.current = null;
+        }
     }, []);
 
-    // Schedule render on next animation frame (debounced)
+    // Schedule a single render
     const scheduleRender = useCallback(() => {
         if (animationFrameRef.current) {
             cancelAnimationFrame(animationFrameRef.current);
         }
         animationFrameRef.current = requestAnimationFrame(() => {
-            render();
+            renderFrame();
             animationFrameRef.current = null;
         });
-    }, [render]);
+    }, [renderFrame]);
 
-    // Initialize canvas and WebGL renderer
-    const initCanvas = useCallback(() => {
+    // Initialize canvas and WebGPU renderer
+    const initCanvas = useCallback(async () => {
         const canvas = canvasRef.current;
         if (!canvas) return;
 
         const rect = canvas.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) return;
 
-        const width = Math.floor(rect.width);
-        const height = Math.floor(rect.height);
+        // Account for device pixel ratio (Retina/HiDPI displays)
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.floor(rect.width * dpr);
+        const height = Math.floor(rect.height * dpr);
 
-        // Initialize or resize renderer
         if (!rendererRef.current) {
+            // Prevent multiple simultaneous initialization attempts
+            if (initializingRef.current) return;
+            initializingRef.current = true;
+
             try {
-                rendererRef.current = new WebGLRenderer(canvas);
+                rendererRef.current = await WebGPURenderer.create(canvas);
+                setInitError(null);
             } catch (e) {
-                console.error('Failed to initialize WebGL:', e);
+                console.error('Failed to initialize WebGPU:', e);
+                setInitError(e instanceof Error ? e.message : 'WebGPU initialization failed');
+                initializingRef.current = false;
                 return;
             }
+            initializingRef.current = false;
         }
 
         rendererRef.current.resize(width, height);
 
-        // Initialize viewport if needed
         const props = propsRef.current;
         const config = FRACTAL_CONFIGS[props.fractalType];
 
         if (!viewportRef.current) {
             viewportRef.current = {
-                centerReal: config.defaultCenter.real,
-                centerImag: config.defaultCenter.imag,
-                zoom: config.defaultZoom
+                centerReal: new Decimal(config.defaultCenter.real),
+                centerImag: new Decimal(config.defaultCenter.imag),
+                zoom: new Decimal(config.defaultZoom)
             };
+            props.onZoomChange?.(config.defaultZoom);
         }
 
-        render();
-    }, [render]);
+        renderFrame();
+    }, [renderFrame]);
 
-    // Pan the viewport
+    // Pan the viewport using Decimal arithmetic
     const pan = useCallback((deltaX: number, deltaY: number) => {
         if (!viewportRef.current) return;
 
+        const { centerReal, centerImag, zoom } = viewportRef.current;
+
+        // deltaX / zoom and deltaY / zoom using Decimal
+        const dx = new Decimal(deltaX).dividedBy(zoom);
+        const dy = new Decimal(deltaY).dividedBy(zoom);
+
+        // Dragging right (positive deltaX) should move view left (decrease centerReal)
+        // Dragging down (positive deltaY) should move view up in math coords (increase centerImag)
         viewportRef.current = {
-            ...viewportRef.current,
-            centerReal: viewportRef.current.centerReal - deltaX / viewportRef.current.zoom,
-            // Flip Y because WebGL Y is inverted
-            centerImag: viewportRef.current.centerImag + deltaY / viewportRef.current.zoom
+            centerReal: centerReal.minus(dx),
+            centerImag: centerImag.plus(dy),
+            zoom
         };
 
         scheduleRender();
     }, [scheduleRender]);
 
-    // Zoom the viewport
+    // Zoom the viewport using Decimal arithmetic
     const zoom = useCallback((factor: number, screenX: number, screenY: number) => {
         if (!viewportRef.current || !canvasRef.current) return;
 
         const canvas = canvasRef.current;
         const rect = canvas.getBoundingClientRect();
+        const { centerReal, centerImag, zoom: currentZoom } = viewportRef.current;
 
-        // Get position in canvas coordinates
+        // Get max zoom for current precision mode
+        const maxZoom = PRECISION_CONFIGS[propsRef.current.precisionMode].maxZoom;
+
+        // Canvas coordinates
         const canvasX = screenX - rect.left;
         const canvasY = screenY - rect.top;
+        const halfWidth = rect.width / 2;
+        const halfHeight = rect.height / 2;
 
-        // Convert to complex plane coordinates before zoom
-        const complexX = viewportRef.current.centerReal + (canvasX - rect.width / 2) / viewportRef.current.zoom;
-        const complexY = viewportRef.current.centerImag - (canvasY - rect.height / 2) / viewportRef.current.zoom;
+        // Convert to complex plane coordinates before zoom (using Decimal)
+        // Screen Y increases downward, math Y increases upward
+        const offsetX = new Decimal(canvasX - halfWidth).dividedBy(currentZoom);
+        const offsetY = new Decimal(halfHeight - canvasY).dividedBy(currentZoom); // Flip Y
+        const complexX = centerReal.plus(offsetX);
+        const complexY = centerImag.plus(offsetY);
 
-        // Apply zoom
-        const newZoom = Math.max(10, Math.min(viewportRef.current.zoom * factor, 1e14));
+        // Apply zoom with precision-specific limit
+        let newZoom = currentZoom.times(factor);
+        if (newZoom.lessThan(10)) {
+            newZoom = new Decimal(10);
+        } else if (newZoom.greaterThan(maxZoom)) {
+            newZoom = new Decimal(maxZoom);
+        }
 
         // Adjust center to keep point under cursor stationary
-        const newCenterReal = complexX - (canvasX - rect.width / 2) / newZoom;
-        const newCenterImag = complexY + (canvasY - rect.height / 2) / newZoom;
+        const newOffsetX = new Decimal(canvasX - halfWidth).dividedBy(newZoom);
+        const newOffsetY = new Decimal(halfHeight - canvasY).dividedBy(newZoom); // Flip Y
+        const newCenterReal = complexX.minus(newOffsetX);
+        const newCenterImag = complexY.minus(newOffsetY);
 
         viewportRef.current = {
             centerReal: newCenterReal,
             centerImag: newCenterImag,
             zoom: newZoom
         };
+
+        // Report zoom change (as number for display)
+        propsRef.current.onZoomChange?.(newZoom.toNumber());
 
         scheduleRender();
     }, [scheduleRender]);
@@ -229,24 +319,33 @@ export const FractalCanvas: React.FC<FractalCanvasProps> = ({
         lastTouchDistanceRef.current = 0;
     }, []);
 
-    // Initialize on mount
+    // Initialize on mount and start render loop
     useEffect(() => {
-        initCanvas();
+        let mounted = true;
 
-        const handleResize = () => initCanvas();
+        const init = async () => {
+            await initCanvas();
+            if (mounted && rendererRef.current) {
+                startRenderLoop();
+            }
+        };
+        init();
+
+        const handleResize = () => { initCanvas(); };
         window.addEventListener('resize', handleResize);
 
-        // Add wheel listener with passive: false
         const canvas = canvasRef.current;
         if (canvas) {
             canvas.addEventListener('wheel', handleWheel, { passive: false });
         }
 
         return () => {
+            mounted = false;
             window.removeEventListener('resize', handleResize);
             if (canvas) {
                 canvas.removeEventListener('wheel', handleWheel);
             }
+            stopRenderLoop();
             if (animationFrameRef.current) {
                 cancelAnimationFrame(animationFrameRef.current);
             }
@@ -255,23 +354,24 @@ export const FractalCanvas: React.FC<FractalCanvasProps> = ({
                 rendererRef.current = null;
             }
         };
-    }, [initCanvas, handleWheel]);
+    }, [initCanvas, handleWheel, startRenderLoop, stopRenderLoop]);
 
     // Re-render when fractal type changes (reset viewport)
     useEffect(() => {
         const config = FRACTAL_CONFIGS[fractalType];
         viewportRef.current = {
-            centerReal: config.defaultCenter.real,
-            centerImag: config.defaultCenter.imag,
-            zoom: config.defaultZoom
+            centerReal: new Decimal(config.defaultCenter.real),
+            centerImag: new Decimal(config.defaultCenter.imag),
+            zoom: new Decimal(config.defaultZoom)
         };
+        onZoomChange?.(config.defaultZoom);
         scheduleRender();
-    }, [fractalType, scheduleRender]);
+    }, [fractalType, scheduleRender, onZoomChange]);
 
     // Re-render when other params change
     useEffect(() => {
         scheduleRender();
-    }, [paletteId, maxIterations, juliaReal, juliaImag, scheduleRender]);
+    }, [paletteId, maxIterations, precisionMode, juliaReal, juliaImag, scheduleRender]);
 
     const canvasStyle: React.CSSProperties = {
         width: '100%',
@@ -280,6 +380,31 @@ export const FractalCanvas: React.FC<FractalCanvasProps> = ({
         cursor: isDraggingRef.current ? 'grabbing' : 'grab',
         touchAction: 'none'
     };
+
+    if (initError) {
+        return (
+            <div style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: '#1a1a2e',
+                color: '#fff',
+                padding: '20px',
+                textAlign: 'center'
+            }}>
+                <h2 style={{ marginBottom: '10px' }}>WebGPU Not Available</h2>
+                <p style={{ color: '#aaa', maxWidth: '400px' }}>
+                    {initError}
+                </p>
+                <p style={{ color: '#888', fontSize: '0.9em', marginTop: '20px' }}>
+                    WebGPU requires Chrome 113+, Edge 113+, or Firefox 121+
+                </p>
+            </div>
+        );
+    }
 
     return (
         <canvas
